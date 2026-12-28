@@ -130,6 +130,8 @@ pub struct Settings {
     pub soundboard_level: u8,
     pub friends_level: u8,
     pub voice_cleanup: bool,
+    /// Two notes in the headphones when the user mutes the mic or unmutes it.
+    pub mute_sound: bool,
     pub setup_done: bool,
     pub mute_hotkey: Option<String>,
     pub stop_hotkey: Option<String>,
@@ -154,6 +156,7 @@ impl Default for Settings {
             soundboard_level: 80,
             friends_level: 50,
             voice_cleanup: true,
+            mute_sound: true,
             setup_done: false,
             mute_hotkey: Some("F7".into()),
             stop_hotkey: Some("F8".into()),

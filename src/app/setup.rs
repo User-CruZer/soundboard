@@ -418,14 +418,14 @@ impl<B: Backend> App<B> {
         let lists = [
             (
                 "OBS",
-                [
+                vec![
                     "Settings, Audio: Desktop Audio is Default.".to_string(),
                     format!("Your mic is {mic}, picked by name and not Default."),
                 ],
             ),
             (
                 "TikTok LIVE Studio, \"Audio mixer\"",
-                [
+                vec![
                     "The line under Speaker records your PC. Its slider sets how loud viewers \
                      hear your sounds."
                         .to_string(),
@@ -434,10 +434,13 @@ impl<B: Backend> App<B> {
             ),
             (
                 "Both",
-                [
+                vec![
                     format!("Never pick {cable} there, or viewers hear everything twice."),
                     "In the soundboard, leave Headphones on Same as Windows, so viewers hear your \
                      sounds wherever you listen."
+                        .to_string(),
+                    "Mute mic only mutes you for friends. Viewers still hear you, so mute yourself \
+                     in the stream app too."
                         .to_string(),
                 ],
             ),

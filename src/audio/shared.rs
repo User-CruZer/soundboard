@@ -84,6 +84,8 @@ pub struct Shared {
     pub mic: AtomicF32,
     pub muted: AtomicBool,
     pub cleanup: AtomicBool,
+    /// Whether the user hears it when they mute or unmute.
+    pub mute_sound: AtomicBool,
     pub mic_peak: Peak,
     pub soundboard_peak: Peak,
     /// Each goes up while its thread is alive.
@@ -114,6 +116,7 @@ impl Default for Shared {
             mic: AtomicF32::new(1.0),
             muted: AtomicBool::new(false),
             cleanup: AtomicBool::new(true),
+            mute_sound: AtomicBool::new(true),
             mic_peak: Peak::default(),
             soundboard_peak: Peak::default(),
             headphones_ticks: AtomicU64::new(0),

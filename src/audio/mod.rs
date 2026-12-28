@@ -18,7 +18,9 @@ pub use devices::{
 };
 pub(crate) use engine::BOUNCE;
 #[cfg(test)]
-pub(crate) use engine::tests::{engine_without_a_window, engine_without_devices};
+pub(crate) use engine::tests::{
+    Ears, engine_with_ears, engine_without_a_window, engine_without_devices,
+};
 pub use engine::{
     AudioStatus, CableCallback, Engine, EngineOptions, HeadphonesCallback, InUse, VoicePlug,
     VoiceSocket, voice_socket,

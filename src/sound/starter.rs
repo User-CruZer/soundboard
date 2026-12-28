@@ -59,13 +59,13 @@ fn finished(
 type Sound = Vec<f64>;
 
 /// So many seconds of sound. `sample` hears how much of it has gone by.
-fn make(seconds: f64, sample: impl FnMut(f64) -> f64) -> Sound {
+pub(super) fn make(seconds: f64, sample: impl FnMut(f64) -> f64) -> Sound {
     let samples = 0..(seconds * RATE).round() as u32;
     samples.map(|at| f64::from(at) / RATE).map(sample).collect()
 }
 
 /// Puts `part` into the sound, from this time on.
-fn add(sound: &mut Sound, part: &[f64], from: f64, level: f64) {
+pub(super) fn add(sound: &mut Sound, part: &[f64], from: f64, level: f64) {
     let from = (from * RATE).round() as usize;
     sound.resize(sound.len().max(from + part.len()), 0.0);
     for (sample, more) in sound[from..].iter_mut().zip(part) {
@@ -81,7 +81,7 @@ fn echo(sound: &mut Sound, after: f64, level: f64) {
 }
 
 /// Falls from 1 and never quite ends: every so many seconds a bit more than a third of it is left.
-fn dying(t: f64, seconds: f64) -> f64 {
+pub(super) fn dying(t: f64, seconds: f64) -> f64 {
     (-t / seconds).exp()
 }
 

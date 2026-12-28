@@ -107,6 +107,8 @@ pub trait Backend: Clone + Send + 'static {
     fn on_news(&self, call: impl Fn() + Send + Sync + 'static);
     fn running_as_admin(&self) -> bool;
     fn set_voice_cleanup(&self, on: bool);
+    /// Whether two notes in the headphones say that the user has muted or unmuted.
+    fn set_mute_sound(&self, on: bool);
     /// Whether the user can see the window. As long as they can, all devices are open. This may
     /// come with every frame.
     fn window_shows(&self, shows: bool);
@@ -186,6 +188,8 @@ pub fn apply_settings(shared: &Shared, settings: &Settings, after_crash: bool) {
     apply_slider(shared, Slider::Friends, settings.friends_level);
     let cleanup = settings.voice_cleanup;
     shared.cleanup.store(cleanup, Ordering::Relaxed);
+    let mute_sound = settings.mute_sound;
+    shared.mute_sound.store(mute_sound, Ordering::Relaxed);
     let muted = after_crash && settings.muted;
     shared.muted.store(muted, Ordering::Relaxed);
 }
@@ -200,20 +204,38 @@ fn apply_slider(shared: &Shared, which: Slider, percent: u8) {
 }
 
 /// What the mute key does: the voice goes off, or on again. `last` is when it last did that. If
-/// a key that bounces counted twice, the user would believe to be muted and not be.
-fn press_mute(shared: &Shared, last: &LastTime, now: Instant) {
-    if Duration::from_millis(last.ms_ago(now)) >= BOUNCE {
+/// a key that bounces counted twice, the user would believe to be muted and not be. True if the
+/// press counted.
+fn press_mute(shared: &Shared, last: &LastTime, now: Instant) -> bool {
+    let counts = Duration::from_millis(last.ms_ago(now)) >= BOUNCE;
+    if counts {
         last.set(now);
         shared.muted.fetch_xor(true, Ordering::Relaxed);
     }
+    counts
 }
 
-/// What a hotkey does. `muted_at` is for the mute key alone.
-fn act(engine: &Engine, action: HotkeyAction, muted_at: &LastTime) {
+/// Tells the user by ear that they have muted or unmuted. The notes go down if the soundboard's
+/// own switch is off, or if Windows had the mic muted at the last look, which only happens while
+/// the mic is open. Else they go up, which doesn't promise that friends hear the user.
+fn sound_mute(engine: &Engine, muted_in_windows: &AtomicBool) {
+    let shared = engine.shared();
+    if shared.mute_sound.load(Ordering::Relaxed) {
+        let here = shared.muted.load(Ordering::Relaxed);
+        engine.mute_sound(here || muted_in_windows.load(Ordering::Relaxed));
+    }
+}
+
+/// What a hotkey does. `muted_at` and `muted_in_windows` are for the mute key alone.
+fn act(engine: &Engine, action: HotkeyAction, muted_at: &LastTime, muted_in_windows: &AtomicBool) {
     match action {
         HotkeyAction::Pad(id) => engine.press(id),
         HotkeyAction::StopAll => engine.stop_all(),
-        HotkeyAction::MuteMic => press_mute(engine.shared(), muted_at, Instant::now()),
+        HotkeyAction::MuteMic => {
+            if press_mute(engine.shared(), muted_at, Instant::now()) {
+                sound_mute(engine, muted_in_windows);
+            }
+        }
     }
 }
 
@@ -265,8 +287,9 @@ impl RealBackend {
         };
         let listeners = Listeners::start(cable, ever, after);
         let pressed = engine.clone();
+        let muted = muted_in_windows.clone();
         let muted_at = LastTime::default();
-        let hotkeys = Hotkeys::start(move |action| act(&pressed, action, &muted_at));
+        let hotkeys = Hotkeys::start(move |action| act(&pressed, action, &muted_at, &muted));
         RealBackend {
             folder: folder.into(),
             engine,
@@ -356,7 +379,10 @@ impl Backend for RealBackend {
     }
 
     fn set_muted(&self, muted: bool) {
-        self.engine.shared().muted.store(muted, Ordering::Relaxed);
+        let shared = self.engine.shared();
+        if shared.muted.swap(muted, Ordering::Relaxed) != muted {
+            sound_mute(&self.engine, &self.muted_in_windows);
+        }
     }
 
     fn devices(&self) -> DeviceList {
@@ -426,6 +452,11 @@ impl Backend for RealBackend {
     fn set_voice_cleanup(&self, on: bool) {
         let cleanup = &self.engine.shared().cleanup;
         cleanup.store(on, Ordering::Relaxed);
+    }
+
+    fn set_mute_sound(&self, on: bool) {
+        let mute_sound = &self.engine.shared().mute_sound;
+        mute_sound.store(on, Ordering::Relaxed);
     }
 
     fn window_shows(&self, shows: bool) {
@@ -500,7 +531,10 @@ fn elevated() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::audio::{InUse, engine_without_a_window, engine_without_devices};
+    use crate::audio::{
+        Ears, InUse, engine_with_ears, engine_without_a_window, engine_without_devices,
+    };
+    use crate::sound::mute_sound;
     use crate::status::status_line;
     use crate::support::wait_for;
     use crate::system::autostart::test_key::TestKey;
@@ -515,6 +549,7 @@ mod tests {
             soundboard_level: 50,
             friends_level: 100,
             voice_cleanup: false,
+            mute_sound: false,
             ..Settings::default()
         };
         apply_settings(&shared, &settings, false);
@@ -522,10 +557,12 @@ mod tests {
         assert!((shared.friends.get() - 3.981).abs() < 0.001); // 12 dB
         assert_eq!(shared.soundboard.get(), 0.25);
         assert!(!shared.cleanup.load(Ordering::Relaxed));
+        assert!(!shared.mute_sound.load(Ordering::Relaxed));
 
         apply_settings(&shared, &Settings::default(), false);
         assert_eq!((shared.mic.get(), shared.friends.get()), (1.0, 1.0)); // at 50
         assert!(shared.cleanup.load(Ordering::Relaxed));
+        assert!(shared.mute_sound.load(Ordering::Relaxed));
     }
 
     #[test]
@@ -544,7 +581,7 @@ mod tests {
             assert_eq!(backend.muted(), stays, "before the mic opens");
             wait_for("mic", || backend.engine.status().mic.is_some());
             let line = status_line(&backend.facts()).text;
-            assert_eq!(line == "Your mic is muted.", stays, "{line}");
+            assert_eq!(line == "Your mic is muted for friends.", stays, "{line}");
             backend.close();
         }
     }
@@ -578,12 +615,128 @@ mod tests {
             shared
         };
         assert!(!muted());
-        act(&backend.engine, HotkeyAction::MuteMic, &LastTime::default());
+        act(
+            &backend.engine,
+            HotkeyAction::MuteMic,
+            &LastTime::default(),
+            &backend.muted_in_windows,
+        );
         assert!(muted());
-        act(&backend.engine, HotkeyAction::MuteMic, &LastTime::default());
+        act(
+            &backend.engine,
+            HotkeyAction::MuteMic,
+            &LastTime::default(),
+            &backend.muted_in_windows,
+        );
         assert!(!muted());
         backend.set_muted(true); // the button in the window
         assert!(muted());
+        backend.close();
+    }
+
+    /// What the headphones have played since the last look, and whether that was the notes that
+    /// go down or up. The friends never get any of it.
+    fn heard(ears: &Ears) -> Option<&'static str> {
+        let friends = ears.friends(48_000);
+        assert!(friends.iter().flatten().all(|sample| *sample == 0.0));
+        let out = ears.headphones(48_000);
+        if out.iter().flatten().all(|sample| *sample == 0.0) {
+            return None;
+        }
+        let is = |muted| {
+            // The limiter holds every frame back by 95.
+            let mut notes = vec![0.0; 95];
+            notes.extend(mute_sound(muted));
+            notes.resize(out.len(), 0.0);
+            let near = |(frame, note): (&[f32; 2], f32)| {
+                frame.iter().all(|sample| (sample - note).abs() < 0.001)
+            };
+            out.iter().zip(notes).all(near)
+        };
+        match (is(true), is(false)) {
+            (true, false) => Some("down"),
+            (false, true) => Some("up"),
+            _ => panic!("that's not the notes"),
+        }
+    }
+
+    #[test]
+    fn the_mute_key_and_the_button_are_heard() {
+        let folder = tempfile::tempdir().unwrap();
+        let (engine, ears) = engine_with_ears(folder.path());
+        let backend = RealBackend::with(engine, folder.path().into(), true, |_| false);
+        assert_eq!(heard(&ears), None, "nothing at the start");
+        let key = |muted_at: &LastTime| {
+            let in_windows = &backend.muted_in_windows;
+            act(&backend.engine, HotkeyAction::MuteMic, muted_at, in_windows);
+        };
+        key(&LastTime::default());
+        assert_eq!(heard(&ears), Some("down"));
+        key(&LastTime::default());
+        assert_eq!(heard(&ears), Some("up"));
+        backend.set_muted(true); // the button in the window
+        assert_eq!(heard(&ears), Some("down"));
+        backend.set_muted(true);
+        assert_eq!(heard(&ears), None, "it was muted already");
+        backend.set_muted(false);
+        assert_eq!(heard(&ears), Some("up"));
+
+        // A press that is only the key bouncing.
+        let muted_at = LastTime::default();
+        muted_at.set(Instant::now() + Duration::from_secs(60));
+        key(&muted_at);
+        assert!(!backend.muted());
+        assert_eq!(heard(&ears), None);
+
+        // Without the tick there is no sound, and with it there is again.
+        backend.set_mute_sound(false);
+        key(&LastTime::default());
+        backend.set_muted(false);
+        assert_eq!(heard(&ears), None);
+        backend.set_mute_sound(true);
+        backend.set_muted(true);
+        assert_eq!(heard(&ears), Some("down"));
+        backend.close();
+    }
+
+    #[test]
+    fn while_windows_has_the_mic_muted_the_notes_go_down_both_times() {
+        let folder = tempfile::tempdir().unwrap();
+        let (engine, ears) = engine_with_ears(folder.path());
+        let backend = RealBackend::with(engine, folder.path().into(), true, |mic| mic.is_some());
+        wait_for("mute", || backend.facts().muted_in_windows);
+        assert_eq!(heard(&ears), None, "not for what Windows does by itself");
+        // The button, on and off.
+        for muted in [true, false] {
+            backend.set_muted(muted);
+            assert_eq!(heard(&ears), Some("down"), "{muted}");
+        }
+        // And the same with the key.
+        for muted in [true, false] {
+            act(
+                &backend.engine,
+                HotkeyAction::MuteMic,
+                &LastTime::default(),
+                &backend.muted_in_windows,
+            );
+            assert_eq!(backend.muted(), muted);
+            assert_eq!(heard(&ears), Some("down"), "{muted}");
+        }
+        backend.close();
+    }
+
+    #[test]
+    fn a_start_after_a_crash_is_muted_without_a_sound() {
+        let folder = tempfile::tempdir().unwrap();
+        let (engine, ears) = engine_with_ears(folder.path());
+        let settings = Settings {
+            muted: true,
+            ..Settings::default()
+        };
+        apply_settings(engine.shared(), &settings, true);
+        let backend = RealBackend::with(engine, folder.path().into(), true, |_| false);
+        assert!(backend.muted());
+        assert_eq!(heard(&ears), None);
         backend.close();
     }
 
@@ -695,7 +848,12 @@ mod tests {
         let no_more = calls.recv_timeout(Duration::from_secs(1));
         assert_eq!(no_more, Err(RecvTimeoutError::Timeout));
         // A mute is news, also one by its hotkey.
-        act(&backend.engine, HotkeyAction::MuteMic, &LastTime::default());
+        act(
+            &backend.engine,
+            HotkeyAction::MuteMic,
+            &LastTime::default(),
+            &backend.muted_in_windows,
+        );
         assert_eq!(calls.recv_timeout(Duration::from_secs(10)), Ok(()));
         backend.close();
     }

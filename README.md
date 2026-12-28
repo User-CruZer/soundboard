@@ -42,13 +42,13 @@ Do this in every app where friends should hear you:
 - **A game with a mic setting:** pick CABLE Output there.
 - **A game without one:** pick CABLE Output as the input in Windows' sound settings.
 
-**Stream apps such as OBS and TikTok LIVE Studio are different.** Pick your real mic there, by its name and not Default, and record your PC sound. Don't pick CABLE Output, or viewers hear everything twice. In the soundboard's settings, leave Headphones on "Same as Windows", so your viewers hear your sounds.
+**Stream apps such as OBS and TikTok LIVE Studio are different.** Pick your real mic there, by its name and not Default, and record your PC sound. Don't pick CABLE Output, or viewers hear everything twice. In the soundboard's settings, leave Headphones on "Same as Windows", so your viewers hear your sounds. Mute mic only mutes you for friends. Viewers still hear you, so mute yourself in the stream app too.
 
 ### 5. Try it
 
 The first board has six starter sounds, on Ctrl+Alt+1 to 6. Press one, then say something. The line at the bottom of the window tells you who hears it, for example "Discord hears your voice and sounds."
 
-F7 mutes your mic and F8 stops all sounds. You can change both in the settings.
+F7 mutes your mic for friends and F8 stops all sounds. You can change both in the settings. Two notes in your headphones tell you what F7 did: they go down when you're muted and up when your mic is back on. Friends don't hear them, but viewers do if you're live. If you don't want them, turn off "Sound when you mute" in the settings.
 
 ## Using it
 

@@ -473,6 +473,8 @@ fn the_setup_guide() {
     picture(&mut window, "setup-small-apps-end");
     click(&mut window, "4 Your stream");
     picture(&mut window, "setup-small-stream");
+    scroll_to_the_end(&mut window);
+    picture(&mut window, "setup-small-stream-end");
     click(&mut window, "5 Closing");
     picture(&mut window, "setup-small-closing");
     click(&mut window, "Turn off");

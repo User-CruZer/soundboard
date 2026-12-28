@@ -38,7 +38,9 @@ pub fn last_crash(arguments: &[OsString]) -> Option<&str> {
 /// What the user hears about a start after a crash.
 pub fn started_again(muted: bool) -> &'static str {
     match muted {
-        true => "The soundboard had a problem and started again. Your mic is still muted.",
+        true => {
+            "The soundboard had a problem and started again. Your mic is still muted for friends."
+        }
         false => "The soundboard had a problem and started again.",
     }
 }
@@ -159,7 +161,7 @@ mod tests {
     fn a_mute_that_goes_on_after_a_crash_is_said() {
         let again = "The soundboard had a problem and started again.";
         assert_eq!(started_again(false), again);
-        let still_muted = format!("{again} Your mic is still muted.");
+        let still_muted = format!("{again} Your mic is still muted for friends.");
         assert_eq!(started_again(true), still_muted);
     }
 

@@ -712,7 +712,7 @@ fn a_long_app_name_stays_clear_of_the_warning() {
     let into_cable = "Windows plays into the cable, so friends hear everything on this PC. Pick \
                       your headphones in Windows' sound settings.";
     let hears = format!("{LONG_APP} hears your voice and sounds.");
-    let still_hears = format!("Your mic is muted. {LONG_APP} still hears your sounds.");
+    let still_hears = format!("Your mic is muted for friends. {LONG_APP} still hears your sounds.");
     for (muted, windows_plays_into_cable) in
         [(false, false), (false, true), (true, false), (true, true)]
     {
@@ -789,7 +789,7 @@ fn a_mute_from_a_game_shows_by_itself() {
     assert!(window.repaint_delay < Duration::from_secs(1));
     backend.record().muted = true; // by its hotkey, so the window gets no input
     w.run_steps(1);
-    let muted = "Your mic is muted. Discord still hears your sounds.";
+    let muted = "Your mic is muted for friends. Discord still hears your sounds.";
     assert!(shows(&w, muted));
 }
 
@@ -1918,7 +1918,7 @@ fn mute_mic_silences_only_the_voice() {
     w.get_by_label("Mute mic").click();
     w.run_steps(2);
     assert!(w.state().backend.muted());
-    let muted = "Your mic is muted. Discord still hears your sounds.";
+    let muted = "Your mic is muted for friends. Discord still hears your sounds.";
     assert!(w.query_by_label(muted).is_some());
     assert_eq!(toggled(&w), Some(egui::accesskit::Toggled::True));
     assert_eq!(backend.record().stopped, 0, "sounds go on");
@@ -2300,6 +2300,24 @@ fn the_clean_up_and_the_level_for_friends_count_at_once() {
 }
 
 #[test]
+fn the_tick_for_the_sound_at_mute_counts_at_once_and_is_saved() {
+    let backend = a_pc();
+    let mut w = window_with(empty(), backend.clone());
+    click(&mut w, "Settings");
+    assert!(w.state().library.settings.mute_sound, "on at first");
+    assert!(shows(
+        &w,
+        "Two notes in your headphones: down for muted, up for back on. Friends don't hear them. \
+         Viewers do if you're live."
+    ));
+    click(&mut w, "Sound when you mute");
+    assert_eq!(backend.record().mute_sound, Some(false));
+    assert!(!w.state().library.settings.mute_sound);
+    w.state_mut().close();
+    assert!(!saved(&backend).settings.mute_sound);
+}
+
+#[test]
 fn the_sounds_folder_opens_and_a_failure_is_said() {
     let backend = a_pc();
     let mut w = window_with(empty(), backend.clone());
@@ -2525,6 +2543,9 @@ fn the_stream_step_names_the_devices() {
         format!("Your mic is {HEADSET}, picked by name and not Default."),
         format!("Under Microphones it's {HEADSET}."),
         format!("Never pick {CABLE_NAME} there, or viewers hear everything twice."),
+        "Mute mic only mutes you for friends. Viewers still hear you, so mute yourself in the \
+         stream app too."
+            .to_string(),
     ] {
         assert!(shows(&w, &line), "{line}");
     }

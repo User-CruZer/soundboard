@@ -391,9 +391,10 @@ mod tests {
                 s.mic_level,
                 s.soundboard_level,
                 s.friends_level,
-                s.voice_cleanup
+                s.voice_cleanup,
+                s.mute_sound
             ),
-            (50, 80, 50, true)
+            (50, 80, 50, true, true)
         );
         assert_eq!(
             (s.mute_hotkey.as_deref(), s.stop_hotkey.as_deref()),

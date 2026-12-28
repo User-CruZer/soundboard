@@ -115,9 +115,9 @@ pub fn status_line(facts: &Facts) -> StatusLine {
         let text = match apps {
             Some((apps, is_one)) => {
                 let hear = if is_one { "hears" } else { "hear" };
-                format!("Your mic is muted. {apps} still {hear} your sounds.")
+                format!("Your mic is muted for friends. {apps} still {hear} your sounds.")
             }
-            None => "Your mic is muted.".into(),
+            None => "Your mic is muted for friends.".into(),
         };
         (Red, text, None)
     } else if facts.muted_in_windows {
@@ -219,15 +219,15 @@ mod tests {
             (with(|f| f.cable_stuck = true), Red,
                 "Friends can't hear you or your sounds right now. The cable doesn't work. Restarting the PC usually helps.", None, None),
             (with(|f| f.muted_here = true), Red,
-                "Your mic is muted. Discord still hears your sounds.", None, None),
+                "Your mic is muted for friends. Discord still hears your sounds.", None, None),
             (with(|f| (f.muted_here, f.listening) = (true, by(&["Discord", "PUBG"]))), Red,
-                "Your mic is muted. Discord and PUBG still hear your sounds.", None, None),
+                "Your mic is muted for friends. Discord and PUBG still hear your sounds.", None, None),
             (with(|f| (f.muted_here, f.listening) = (true, by(&["Discord", "PUBG", "OBS"]))), Red,
-                "Your mic is muted. Discord and 2 other apps still hear your sounds.", None, None),
+                "Your mic is muted for friends. Discord and 2 other apps still hear your sounds.", None, None),
             (with(|f| (f.muted_here, f.listening) = (true, Listening::Nobody)), Red,
-                "Your mic is muted.", None, None),
+                "Your mic is muted for friends.", None, None),
             (with(|f| (f.muted_here, f.listening) = (true, Listening::NotYet)), Red,
-                "Your mic is muted.", None, None),
+                "Your mic is muted for friends.", None, None),
             (with(|f| f.muted_in_windows = true), Red,
                 "Your mic is muted in Windows, so friends can't hear you. Unmute it in Windows' sound settings.", Some(LinkTo::SoundSettings), None),
             (with(|f| f.mic_slider_at_0 = true), Red,
@@ -309,7 +309,7 @@ mod tests {
             f.mic = MicFact::FellBackTo("Webcam".into());
         });
         let line = status_line(&silent);
-        assert!(line.text.starts_with("Your mic is muted. "));
+        assert!(line.text.starts_with("Your mic is muted for friends. "));
         silent.muted_here = false;
         let line = status_line(&silent);
         assert!(line.text.starts_with("Your mic is muted in Windows"));

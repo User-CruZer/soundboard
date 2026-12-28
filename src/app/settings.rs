@@ -71,6 +71,7 @@ impl<B: Backend> App<B> {
                 next_group(ui);
                 heading(ui, "Sounds");
                 self.friends_row(ui);
+                self.mute_sound_row(ui);
                 ui.horizontal(|ui| {
                     if page_button(ui, "Open sounds folder").clicked() {
                         self.open_outside(Open::SoundsFolder);
@@ -243,6 +244,24 @@ impl<B: Backend> App<B> {
         hint(
             ui,
             "Move this if friends find the sounds too loud or too quiet. What you hear stays the same.",
+        );
+    }
+
+    fn mute_sound_row(&mut self, ui: &mut egui::Ui) {
+        const LABEL: &str = "Sound when you mute";
+        let row = page_row(ui, LABEL, 20.0);
+        let rect = Rect::from_min_size(row.min, Vec2::splat(20.0));
+        let before = self.library.settings.mute_sound;
+        let mut on = before;
+        checkbox(ui, rect, LABEL, &mut on);
+        if on != before {
+            self.library.settings.mute_sound = on;
+            self.backend.set_mute_sound(on);
+        }
+        hint(
+            ui,
+            "Two notes in your headphones: down for muted, up for back on. Friends don't hear \
+             them. Viewers do if you're live.",
         );
     }
 

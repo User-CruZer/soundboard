@@ -72,6 +72,8 @@ pub struct Record {
     pub cant_open: Option<String>,
     /// What the clean-up was last set to.
     pub cleanup: Option<bool>,
+    /// The same for the sound at Mute mic.
+    pub mute_sound: Option<bool>,
     /// What Windows does after signing in.
     pub starts_with_windows: bool,
     /// Then that can't be changed.
@@ -284,6 +286,10 @@ impl Backend for FakeBackend {
 
     fn set_voice_cleanup(&self, on: bool) {
         self.record().cleanup = Some(on);
+    }
+
+    fn set_mute_sound(&self, on: bool) {
+        self.record().mute_sound = Some(on);
     }
 
     fn open(&self, what: Open) -> Result<(), String> {

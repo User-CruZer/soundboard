@@ -19,6 +19,7 @@ use super::{
     VoiceReader, press_action,
 };
 use crate::library::{Pad, PadId};
+use crate::sound::mute_sound;
 use rtrb::{Consumer, Producer, PushError, RingBuffer};
 use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
@@ -54,6 +55,8 @@ const PATIENCE: Duration = Duration::from_millis(800);
 /// A preview plays under this id instead of its pad's, so that nobody takes it for a press. Ids
 /// are random, so no pad has this one.
 const PREVIEW: PadId = PadId(u64::MAX);
+/// The notes at Mute mic. No pad has this id either.
+const MUTE_SOUND: PadId = PadId(u64::MAX - 1);
 
 /// Nothing on the cable gets louder than this: -1 dBFS.
 const CEILING: f32 = 0.891_250_9;
@@ -261,6 +264,11 @@ impl Engine {
         self.at_desk(Desk::stop_all);
     }
 
+    /// Tells the user by ear that the mic is muted now, or on again. Only the headphones play it.
+    pub fn mute_sound(&self, muted: bool) {
+        self.at_desk_and_wake(|desk, now| desk.mute_sound(muted, now));
+    }
+
     /// The pads that you or your friends hear right now, previews too.
     pub fn playing(&self) -> Vec<Playing> {
         self.at_desk(|desk| desk.playing(Instant::now()))
@@ -357,6 +365,8 @@ pub(super) struct Desk {
     pressed: HashMap<PadId, Instant>,
     /// The pad that was last previewed, and since when. `None` once that has been stopped.
     preview: Option<(PadId, Instant)>,
+    /// The notes at Mute mic: those for muted, and those for back on.
+    mute_sounds: [Arc<[i16]>; 2],
     pub(super) wanted: Wanted,
     pub(super) status: AudioStatus,
     /// What Windows had when the supervisor last looked.
@@ -375,6 +385,10 @@ impl Desk {
             cable,
             pressed: HashMap::new(),
             preview: None,
+            mute_sounds: [true, false].map(|muted| {
+                let samples = mute_sound(muted).into_iter();
+                samples.map(|x| (x * 32_768.0).round() as i16).collect()
+            }),
             wanted: Wanted::default(),
             status: AudioStatus::default(),
             devices: DeviceList::default(),
@@ -488,6 +502,17 @@ impl Desk {
         (is_new || self.headphones.is_playing(PREVIEW, now)).then_some(pad)
     }
 
+    fn mute_sound(&mut self, muted: bool, now: Instant) {
+        // Also without a stream, or the earlier notes would come back with the next one and say
+        // the opposite.
+        self.headphones.stop(MUTE_SOUND, START_OVER_FADE);
+        if self.headphones.takes_sounds() {
+            let notes = self.mute_sounds[usize::from(!muted)].clone();
+            self.headphones.play_once(MUTE_SOUND, notes);
+            self.needs.played = Some(now);
+        }
+    }
+
     fn stop_all(&mut self) {
         // What waits is taken back, so the next press of its pad is the first one again.
         let mut pressed = std::mem::take(&mut self.pressed);
@@ -510,6 +535,8 @@ impl Desk {
         let mut found: Vec<Playing> = Vec::new();
         for output in self.counting() {
             let mut playing = output.playing(now);
+            // No pad stands for it.
+            playing.retain(|playing| playing.pad != MUTE_SOUND);
             if let Some(place) = playing.iter().position(|playing| playing.pad == PREVIEW) {
                 // Its pad shows it, unless a press of that plays there as well.
                 let preview = playing.remove(place);
@@ -691,6 +718,23 @@ impl Output {
             self.stop(id, START_OVER_FADE);
             self.start(id, clip, disk);
         }
+    }
+
+    /// Plays these mono samples once and as they are. Only for an output that takes sounds.
+    fn play_once(&mut self, id: PadId, samples: Arc<[i16]>) {
+        let end = samples.len() as u32;
+        self.send(MixCommand::Start {
+            pad: id,
+            source: Source::Memory {
+                samples,
+                stereo: false,
+                start: 0,
+                end,
+            },
+            gain: 1.0,
+            looped: false,
+            soft_start: false,
+        });
     }
 
     /// Without a stream it counts all the same, or the sound would come back with the next one.
@@ -1326,6 +1370,7 @@ pub(super) mod tests {
     fn in_words(queue: &mut Consumer<MixCommand>) -> Vec<String> {
         let name = |pad: PadId| match pad {
             PREVIEW => "the preview".to_string(),
+            MUTE_SOUND => "the mute sound".to_string(),
             pad => pad.0.to_string(),
         };
         std::iter::from_fn(|| queue.pop().ok())
@@ -1597,6 +1642,34 @@ pub(super) mod tests {
         );
         assert_eq!(rig.queued_for_friends(), ["stop 1 in 30 ms"]);
         assert_eq!(rig.desk.previewing(rig.at(0)), None);
+    }
+
+    #[test]
+    fn the_mute_sound_is_for_the_headphones_alone_and_stops_nothing() {
+        let mut rig = DeskRig::new();
+        rig.add(1, |_| {});
+        rig.add(2, |_| {});
+        rig.show_playing(1);
+        rig.desk.preview(PadId(2), rig.at(0));
+        rig.show_preview();
+        rig.queued();
+        rig.desk.mute_sound(true, rig.at(1_000));
+        // Only its own sound makes room, so a second one starts over.
+        let expected = ["stop the mute sound in 10 ms", "start the mute sound at 1"];
+        assert_eq!(rig.queued(), expected);
+        assert!(rig.queued_for_friends().is_empty());
+        assert_eq!(rig.desk.needs.played, Some(rig.at(1_000)));
+        // No pad stands for it, and what played goes on.
+        show(&rig.desk.headphones, 3, MUTE_SOUND); // in a place of its own
+        assert_eq!(rig.playing(1_000), [1, 2]);
+        assert_eq!(rig.desk.previewing(rig.at(1_000)), Some(PadId(2)));
+
+        // A broken output gets none, or it would be heard much later.
+        rig.desk.headphones.away_since = Some(rig.at(2_000));
+        rig.desk.mute_sound(false, rig.at(2_000));
+        assert_eq!(rig.queued(), ["stop the mute sound in 0 ms"]);
+        assert!(rig.queued_for_friends().is_empty());
+        assert_eq!(rig.desk.needs.played, Some(rig.at(1_000)));
     }
 
     #[test]
@@ -1879,6 +1952,12 @@ pub(super) mod tests {
         at_desk(&engine.inner.desk, nobody);
         engine.window_shows(true);
         news(1);
+
+        // And so do the notes at Mute mic.
+        engine.window_shows(false);
+        at_desk(&engine.inner.desk, nobody);
+        engine.mute_sound(true);
+        news(1);
     }
 
     // The whole engine, on made-up devices.
@@ -1920,6 +1999,48 @@ pub(super) mod tests {
         let engine = Engine::start_with(options, host.clone());
         host.keep_alive(&engine);
         engine
+    }
+
+    /// For those that have to hear what comes out: what the headphones and the friends get.
+    pub(crate) struct Ears(FakeHost);
+
+    impl Ears {
+        pub(crate) fn headphones(&self, frames: usize) -> Vec<Frame> {
+            self.0.render(frames)
+        }
+
+        pub(crate) fn friends(&self, frames: usize) -> Vec<Frame> {
+            self.0.render_cable(frames).expect("the cable isn't open")
+        }
+    }
+
+    /// One with its window, headphones, a mic and a cable, and with all of them open.
+    pub(crate) fn engine_with_ears(sounds_dir: &std::path::Path) -> (Engine, Ears) {
+        let options = EngineOptions {
+            sounds_dir: sounds_dir.into(),
+            mic: None,
+            headphones: None,
+            last_real_mic: None,
+            tone_instead_of_mic: false,
+            no_headphones: false,
+            window: true,
+        };
+        let host = FakeHost::default();
+        *host.0.devices.lock().unwrap() = DeviceList {
+            mics: vec![device("m")],
+            windows_mic: Some("m".into()),
+            headphones: vec![device("a")],
+            cable: Some(cable()),
+            windows_output: Some("a".into()),
+            ..DeviceList::default()
+        };
+        let engine = Engine::start_with(options, host.clone());
+        host.keep_alive(&engine);
+        wait_until("all open", || {
+            let plays = host.stream().as_ref().is_some_and(|stream| stream.playing);
+            plays && host.cable_plays() && engine.status().headphones.is_some()
+        });
+        (engine, Ears(host))
     }
 
     #[derive(Clone, Default)]
@@ -2496,6 +2617,26 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn the_mute_sound_is_heard_beside_a_pad_and_never_by_friends() {
+        let rig = Rig::new();
+        rig.play_loop(1);
+        rig.host.render_cable(480);
+        rig.engine.mute_sound(true);
+        // The limiter holds every frame back by 95.
+        let mut notes = vec![0.0; 95];
+        notes.extend(mute_sound(true));
+        let heard = rig.host.render(notes.len() + 480);
+        for (at, frame) in heard.iter().enumerate() {
+            let wanted = 0.25 + notes.get(at).copied().unwrap_or_default();
+            assert!(is_about(*frame, wanted), "{at}: {frame:?}");
+        }
+        assert_eq!(rig.playing(), [1]);
+        // The friends go on hearing the pad, and nothing else.
+        let friends = rig.host.render_cable(notes.len()).unwrap();
+        assert!(friends.iter().all(|frame| *frame == [0.25; 2]));
+    }
+
+    #[test]
     fn the_status_says_what_is_in_use() {
         let rig = Rig::new();
         let speakers = InUse {
@@ -2637,6 +2778,20 @@ pub(super) mod tests {
         wait_until("a new stream", || rig.host.0.played.load(Relaxed) == 2);
         assert_eq!(rig.host.render(480)[479], [0.25; 2]); // only the first one
         assert_eq!(rig.playing(), [1]);
+    }
+
+    #[test]
+    fn earlier_notes_dont_come_back_after_a_press_between_two_streams() {
+        let rig = Rig::new();
+        rig.engine.mute_sound(true);
+        assert!(!is_silent(&rig.host.render(2_400)));
+        let door = rig.host.0.door.lock().unwrap();
+        rig.host.break_stream(ErrorKind::DeviceNotAvailable);
+        wait_until("a second try", || rig.host.tries().len() == 2);
+        rig.engine.mute_sound(false);
+        drop(door);
+        wait_until("a new stream", || rig.host.0.played.load(Relaxed) == 2);
+        assert!(is_silent(&rig.host.render(22_000)));
     }
 
     #[test]
