@@ -56,6 +56,8 @@ F7 mutes your mic for friends and F8 stops all sounds. You can change both in th
 
 Press "Add sounds", or drag sound and video files into the window. The pencil on a pad opens its settings, such as its name, volume and hotkey, where the sound starts and ends, and whether it loops.
 
+Cut long videos before you add them. The soundboard always saves the whole sound, even if the pad plays only a few seconds of it. That takes about 11 MB a minute, or 660 MB for an hour.
+
 ### The three sliders
 
 - **Speaker** is the volume of your headphones in Windows.
@@ -87,6 +89,15 @@ Your sounds and settings stay.
 They are in `%APPDATA%\Soundboard`, together with your settings. Type that into the address bar of File Explorer to get there. The soundboard keeps its own copy of every sound you add.
 
 For a backup, turn the soundboard off and copy that whole folder. To go back to it, turn the soundboard off and put the folder back.
+
+### Removing the app
+
+1. Wherever you picked CABLE Output as your mic, pick your own mic again. Otherwise nobody hears you there.
+2. In the soundboard's settings, untick "Start with Windows".
+3. Turn the soundboard off.
+4. Delete `Soundboard.exe` and the folder `%APPDATA%\Soundboard`. Your sounds and settings are in that folder, so keep it if you may come back.
+
+VB-CABLE is a program of its own, so it stays. To remove it too, right-click `VBCABLE_Setup_x64`, choose "Run as administrator", and click "Remove Driver". Then restart your PC. If you no longer have that file, there is a copy in `C:\Program Files\VB\CABLE`.
 
 ## If something doesn't work
 
