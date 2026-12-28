@@ -97,11 +97,15 @@ fn main() {
     let mut after = Vec::new();
     for round in 1..=ROUNDS {
         let (start, before) = (Instant::now(), backend.record().shows.len());
+        let given_back = backend.record().memory_given_back;
         use_it(true, open_and_close);
         let took = start.elapsed();
         // The devices are only open for a window that is there.
         let heard = backend.record().shows[before..].to_vec();
         assert_eq!(heard, [true, false, true, false], "in round {round}");
+        // Once for the window that was closed, not for the one that went with "Turn off".
+        let given_back = backend.record().memory_given_back - given_back;
+        assert_eq!(given_back, 1, "in round {round}");
         after.push(Usage::now());
         if [1, ROUNDS].contains(&round) {
             println!(

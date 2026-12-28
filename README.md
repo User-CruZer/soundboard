@@ -68,7 +68,7 @@ Cut long videos before you add them. The soundboard always saves the whole sound
 
 The setup guide asks whether the soundboard should keep running when you close the window. If you skip that step, it asks the first time you close the window. "Also start it with Windows" is already ticked there, so untick it if you don't want that.
 
-If it keeps running, its icon is next to the clock, under the hidden icons. Your voice still gets through and your hotkeys still work. Click the icon to open the window. You can change both choices later in the settings, under "When you close the window".
+If it keeps running, its icon is next to the clock, under the hidden icons. Your voice still gets through and your hotkeys still work. Click the icon to open the window. Without its window, the soundboard also needs much less memory. You can change both choices later in the settings, under "When you close the window".
 
 ### Turning it off
 

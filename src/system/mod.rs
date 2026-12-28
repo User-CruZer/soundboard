@@ -5,6 +5,7 @@ pub mod autostart;
 pub mod crash;
 pub mod device_volume;
 pub mod listeners;
+pub mod memory;
 pub mod session_end;
 pub mod single;
 pub mod tray;

@@ -116,6 +116,8 @@ fn keep_running<B: Backend>(
             if app.tells_about_icon() {
                 say(STILL_RUNNING);
             }
+            // The last window has left much behind that nobody uses now.
+            app.backend.give_back_memory();
         }
         window = match without_a_window(app) {
             Wish::Open => match show(app, true) {
@@ -898,6 +900,48 @@ mod tests {
             .unwrap();
             assert_eq!(told, [format!("{BROKE}\n{}", made_up())]);
         }
+    }
+
+    #[test]
+    fn memory_is_given_back_once_a_window_has_gone_and_it_goes_on() {
+        let (mut app, backend) = without_questions();
+        let wishes = app.wishes();
+        let given = || backend.record().memory_given_back;
+        // How each window ends, and how often memory has been given back while it's there.
+        let mut windows = [
+            // It closes, it breaks, it can't open, and it's turned off.
+            (Ok(End::Closed), 0),
+            (
+                Ok(End::Broke {
+                    error: made_up(),
+                    asking: false,
+                }),
+                1,
+            ),
+            (Err(made_up()), 2),
+            (Ok(End::TurnedOff), 2),
+        ]
+        .into_iter();
+        let show = |app: &mut App<FakeBackend>, _| {
+            let (end, so_far) = windows.next().expect("one window too many");
+            assert_eq!(given(), so_far, "before the window");
+            let mut last = Last::default();
+            Shown::new(app, &mut last, false, true, &nothing).on_exit(None);
+            assert_eq!(given(), so_far, "while the window is there");
+            wishes.send(Wish::Open);
+            end
+        };
+        keep_running(&mut app, false, show, |_| {}, silent, nothing).unwrap();
+        assert!(windows.next().is_none(), "a window never came");
+        assert_eq!(given(), 2, "not for turning off");
+
+        // A start without a window, and "Turn off" without one. What the windows above have
+        // wished for is used up first.
+        while app.next_wish().is_some() {}
+        app.wishes().send(Wish::TurnOff);
+        let never = |_: &mut App<FakeBackend>, _| unreachable!();
+        keep_running(&mut app, true, never, |_| unreachable!(), silent, nothing).unwrap();
+        assert_eq!(given(), 2, "there was no window");
     }
 
     #[test]

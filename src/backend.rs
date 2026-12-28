@@ -13,6 +13,7 @@ use crate::status::{Facts, Listening, MicFact};
 use crate::system::autostart::Autostart;
 use crate::system::device_volume::{DeviceVolume, VolumeInUse};
 use crate::system::listeners::Listeners;
+use crate::system::memory;
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
@@ -118,6 +119,8 @@ pub trait Backend: Clone + Send + 'static {
     fn start_with_windows(&self, on: bool) -> bool;
     /// If Windows can't open it, the address or the folder that it was.
     fn open(&self, what: Open) -> Result<(), String>;
+    /// Gives Windows the memory that isn't in use. The sounds are in memory again right after.
+    fn give_back_memory(&self);
     /// Ends the hotkeys and the sound. Nothing works after this.
     fn close(&self);
 }
@@ -459,6 +462,14 @@ impl Backend for RealBackend {
         mute_sound.store(on, Ordering::Relaxed);
     }
 
+    fn give_back_memory(&self) {
+        memory::give_back();
+        // Or Windows might put them on the disk, and a press would have to wait for its sound.
+        for sound in self.engine.sounds() {
+            memory::keep_ready(&sound);
+        }
+    }
+
     fn window_shows(&self, shows: bool) {
         self.engine.window_shows(shows);
     }
@@ -531,6 +542,7 @@ fn elevated() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::audio::testing::{noise, pad_with_wav};
     use crate::audio::{
         Ears, InUse, engine_with_ears, engine_without_a_window, engine_without_devices,
     };
@@ -538,6 +550,7 @@ mod tests {
     use crate::status::status_line;
     use crate::support::wait_for;
     use crate::system::autostart::test_key::TestKey;
+    use crate::system::memory::testing::{alone, in_memory};
     use std::sync::mpsc::RecvTimeoutError;
     use std::thread;
 
@@ -931,6 +944,33 @@ mod tests {
         backend.set_slider(Slider::Speaker, 80);
         assert_eq!(backend.slider(Slider::Speaker), 0);
         assert_eq!(backend.levels().speaker, 0.0);
+        backend.close();
+    }
+
+    #[test]
+    fn giving_memory_back_leaves_the_sounds_in_it() {
+        let _alone = alone();
+        let folder = tempfile::tempdir().unwrap();
+        let engine = engine_without_devices(folder.path());
+        // One that is in memory as a whole, and one that is longer than 30 seconds.
+        for (id, seconds) in [(1, 2), (2, 31)] {
+            let samples = noise(seconds * crate::audio::RATE as usize);
+            let pad = pad_with_wav(folder.path(), id, 1, &samples);
+            engine.put_pad(&pad).unwrap();
+        }
+        let backend = RealBackend::new(engine, folder.path().into(), false);
+        let unused = vec![1i16; 2 * 1024 * 1024]; // 4 MB
+        // Windows sometimes leaves what was written just before, so once isn't always enough.
+        wait_for("memory given back", || {
+            backend.give_back_memory();
+            in_memory(&unused).0 <= 4
+        });
+        let sounds = backend.engine.sounds();
+        assert_eq!(sounds.len(), 4, "two pads and two notes");
+        for sound in sounds {
+            let (there, pages) = in_memory(&sound);
+            assert_eq!(there, pages, "{} samples", sound.len());
+        }
         backend.close();
     }
 

@@ -64,6 +64,8 @@ pub struct Record {
     /// While set, only this many calls of `put_pad` come back. The others wait.
     pub let_through: Option<usize>,
     pub closed: usize,
+    /// How often memory was given back.
+    pub memory_given_back: usize,
     /// Then `close` hangs until this has a message or its sender is gone.
     pub close_hangs: Option<mpsc::Receiver<()>>,
     /// What the window wanted opened.
@@ -316,6 +318,10 @@ impl Backend for FakeBackend {
         if record.shows.last() != Some(&shows) {
             record.shows.push(shows);
         }
+    }
+
+    fn give_back_memory(&self) {
+        self.record().memory_given_back += 1;
     }
 
     fn close(&self) {

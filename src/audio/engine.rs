@@ -278,6 +278,15 @@ impl Engine {
         &self.inner.shared
     }
 
+    /// What is in memory of the sounds, the notes at Mute mic too. Read it away from the desk,
+    /// where a hotkey may be waiting.
+    pub(crate) fn sounds(&self) -> Vec<Arc<[i16]>> {
+        self.at_desk(|desk| {
+            let all = desk.clips.samples().chain(&desk.mute_sounds);
+            all.cloned().collect()
+        })
+    }
+
     pub fn status(&self) -> AudioStatus {
         self.status_at(Instant::now())
     }
@@ -1958,6 +1967,35 @@ pub(super) mod tests {
         at_desk(&engine.inner.desk, nobody);
         engine.mute_sound(true);
         news(1);
+    }
+
+    #[test]
+    fn it_says_what_it_has_in_memory() {
+        let folder = tempdir().unwrap();
+        let engine = engine_without_devices(folder.path());
+        let second = RATE as usize;
+        let [short, long] = [(1, 2 * second), (2, 31 * second)].map(|(id, length)| {
+            let samples = noise(length);
+            let pad = pad_with_wav(folder.path(), id, 1, &samples);
+            engine.put_pad(&pad).unwrap();
+            samples
+        });
+        let [muted, back_on] =
+            at_desk(&engine.inner.desk, |desk| Some(desk.mute_sounds.clone())).unwrap();
+        let has =
+            |sounds: &[Arc<[i16]>], wanted: &[i16]| sounds.iter().any(|sound| **sound == *wanted);
+
+        // All of the short one, and the first second of the long one.
+        let sounds = engine.sounds();
+        for wanted in [&short[..], &long[..second], &muted, &back_on] {
+            assert!(has(&sounds, wanted), "{} samples", wanted.len());
+        }
+        assert_eq!(sounds.len(), 4);
+
+        engine.remove_pad(PadId(1));
+        let sounds = engine.sounds();
+        assert!(!has(&sounds, &short));
+        assert_eq!(sounds.len(), 3);
     }
 
     // The whole engine, on made-up devices.

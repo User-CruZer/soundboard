@@ -137,6 +137,11 @@ impl Clips {
         self.clips.get(&id)
     }
 
+    /// What is in memory of each pad's sound.
+    pub(super) fn samples(&self) -> impl Iterator<Item = &Arc<[i16]>> {
+        self.clips.values().map(|clip| &clip.sound.samples)
+    }
+
     /// Adds a pad or changes it. If that takes a look at its file, this returns what to read, and
     /// `finish` does the rest. Until then the pad stays as it was.
     pub(super) fn begin(&mut self, pad: &Pad) -> Option<Loading> {
