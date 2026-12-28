@@ -318,6 +318,9 @@ impl Engine {
 
 impl Inner {
     fn shutdown(&self) {
+        // Whoever comes second waits here. Otherwise it might end the process before the first
+        // one has closed the devices.
+        let ended = lock(&self.ended);
         let Some(mut desk) = lock(&self.desk).take() else {
             return;
         };
@@ -326,7 +329,7 @@ impl Inner {
         drop(desk); // and with it the way to the disk thread, which ends that
         let _ = self.news.send(News::Shutdown);
         // If a device hangs, the supervisor ends by itself as soon as that is over.
-        let _ = lock(&self.ended).recv_timeout(PATIENCE);
+        let _ = ended.recv_timeout(PATIENCE);
     }
 }
 
@@ -3404,6 +3407,21 @@ pub(super) mod tests {
         assert!(is_smooth(&heard[100 * 48..], 0.003));
         assert_eq!(rig.host.mic(), ""); // it's closed too
         assert!(rig.host.stream().is_none());
+    }
+
+    /// As when Windows ends the app while it's closing anyway.
+    #[test]
+    fn a_second_shutdown_comes_back_only_when_all_is_closed() {
+        let rig = Rig::with_a_voice(|_, _| {});
+        let engine = rig.engine.clone();
+        let first = thread::spawn(move || engine.shutdown());
+        wait_until("the first one", || {
+            rig.engine.status() == AudioStatus::default()
+        });
+        rig.engine.shutdown();
+        assert_eq!(rig.host.mic(), "");
+        assert!(rig.host.stream().is_none());
+        first.join().unwrap();
     }
 
     #[test]

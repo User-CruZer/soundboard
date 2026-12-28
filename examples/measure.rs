@@ -162,7 +162,8 @@ fn stop(engine: Engine, hotkeys: Hotkeys) -> Result<(), Box<dyn Error>> {
 
 /// Sends F24 and takes the time until the pad plays. `None` if the press was lost.
 fn press(engine: &Engine, pad: PadId) -> Result<Option<Duration>, Box<dyn Error>> {
-    // With one of these held down it would be another key, which isn't ours.
+    // With Alt or Win held down it would be another key, which isn't ours. Shift or Ctrl would
+    // leave it ours, but every press that is timed should be F24 by itself.
     let held = [VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN];
     while held
         .iter()

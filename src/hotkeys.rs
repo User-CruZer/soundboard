@@ -70,7 +70,8 @@ impl Hotkeys {
         Self::start_with(on_press, key_is_down)
     }
 
-    /// `is_down` says whether the key with this virtual key code is down. Only a capture asks.
+    /// `is_down` says whether the key with this virtual key code is down. A capture asks, and so
+    /// does `report_presses`, about Shift.
     fn start_with(
         on_press: impl Fn(HotkeyAction) + Send + Sync + 'static,
         is_down: impl Fn(u16) -> bool + Send + 'static,
@@ -233,6 +234,11 @@ impl<P: Fn(HotkeyAction), K: Fn(u16) -> bool> Worker<P, K> {
             if is_new && let Some((_, action)) = self.wanted.get(&event.id) {
                 (self.on_press)(*action);
             }
+        }
+        // With Shift down, Windows takes the numbers and the point of the numpad for other keys.
+        // Their "up" is then that of another key, so nothing would ever say that they went up.
+        if (self.is_down)(VK_SHIFT) {
+            self.held.retain(|&key, _| !needs_num_lock(key));
         }
     }
 
@@ -519,22 +525,27 @@ const ALSO_HELD: [Modifiers; 8] = {
 type Combinations = HashMap<u32, (HotKey, HotkeyAction)>;
 
 /// Everything that sets off these actions. Each combination belongs to the first who asked for
-/// it, or else to the one whose own hotkey is nearest to it.
+/// it, or else to the one whose own hotkey is nearest to it, and of two that are as near, to the
+/// one that was asked for first.
 fn combinations(asked: &[(HotkeyAction, Option<HotKey>)]) -> Combinations {
     let mut all = Combinations::new();
-    for held in ALSO_HELD {
+    // How many modifiers come on top of one's own.
+    for added in 0..=3 {
         for &(action, own) in asked {
             let Some(own) = own else {
                 continue;
             };
-            // Many programs do something with Alt, so only what matters most takes it.
-            let too_much = held.contains(Modifiers::ALT) && matches!(action, HotkeyAction::Pad(_));
-            if too_much || own.mods.intersects(held) {
-                continue;
-            }
-            let hotkey = HotKey::new(Some(own.mods | held), own.key);
-            if is_usable(hotkey) {
-                all.entry(hotkey.id()).or_insert((hotkey, action));
+            for held in ALSO_HELD {
+                // Many programs do something with Alt, so only what matters most takes it.
+                let too_much =
+                    held.contains(Modifiers::ALT) && matches!(action, HotkeyAction::Pad(_));
+                if held.bits().count_ones() != added || too_much || own.mods.intersects(held) {
+                    continue;
+                }
+                let hotkey = HotKey::new(Some(own.mods | held), own.key);
+                if is_usable(hotkey) {
+                    all.entry(hotkey.id()).or_insert((hotkey, action));
+                }
             }
         }
     }
@@ -926,6 +937,11 @@ mod tests {
         let all = all_of(&[(mute, "F9"), (PAD, "alt+F9"), (OTHER_PAD, "control+F9")]);
         assert_eq!((all["alt+F9"], all["control+F9"]), (PAD, OTHER_PAD));
         assert_eq!((all["F9"], all["shift+F9"]), (mute, mute));
+        // Of two that are as near, the one that was asked for first, whichever modifier it has.
+        for (first, second) in [("shift+F9", "control+F9"), ("control+F9", "shift+F9")] {
+            let all = all_of(&[(mute, first), (PAD, second)]);
+            assert_eq!(all["shift+control+F9"], mute, "{first}");
+        }
     }
 
     #[test]
@@ -1034,6 +1050,31 @@ mod tests {
         worker.unregister_all();
         worker.register_wanted();
         assert_eq!(after(&mut worker, &pressed, &[(with, Pressed)]), [PAD]);
+        worker.quit();
+    }
+
+    #[test]
+    fn a_numpad_key_whose_up_shift_hides_is_not_held_for_ever() {
+        use HotKeyState::Pressed;
+        let pressed = RefCell::new(Vec::new());
+        let on_press = |action| pressed.borrow_mut().push(action);
+        let keyboard = Keyboard::default();
+        let mut worker = Worker::new(on_press, keyboard.state());
+        let mute = HotkeyAction::MuteMic;
+        let asked = [(mute, "alt+Numpad9"), (PAD, "F18")];
+        let asked = asked.map(|(action, key)| (action, key.to_string()));
+        assert!(worker.set(asked.to_vec()).is_empty());
+
+        // Shift comes while the key is down, and from then on Windows says nothing about its up.
+        let events = [("alt+Numpad9", Pressed), ("F18", Pressed)];
+        keyboard.press(VK_SHIFT);
+        assert_eq!(after(&mut worker, &pressed, &events), [mute, PAD]);
+        assert_eq!(after(&mut worker, &pressed, &[]), []);
+        keyboard.release(VK_SHIFT);
+        // Any other key goes on being held under Shift, so this is still the same press.
+        assert_eq!(after(&mut worker, &pressed, &[("shift+F18", Pressed)]), []);
+        let events = [("control+alt+Numpad9", Pressed)];
+        assert_eq!(after(&mut worker, &pressed, &events), [mute]);
         worker.quit();
     }
 

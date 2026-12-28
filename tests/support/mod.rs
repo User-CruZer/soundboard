@@ -64,6 +64,8 @@ pub struct Record {
     /// While set, only this many calls of `put_pad` come back. The others wait.
     pub let_through: Option<usize>,
     pub closed: usize,
+    /// Then `close` hangs until this has a message or its sender is gone.
+    pub close_hangs: Option<mpsc::Receiver<()>>,
     /// What the window wanted opened.
     pub opened: Vec<Open>,
     /// Then nothing can be opened, and this is what it was.
@@ -311,7 +313,14 @@ impl Backend for FakeBackend {
     }
 
     fn close(&self) {
-        self.record().closed += 1;
+        let mut record = self.record();
+        record.closed += 1;
+        let hangs = record.close_hangs.take();
+        drop(record);
+        if let Some(hangs) = hangs {
+            // Not for ever, so that a test that fails comes to an end.
+            let _ = hangs.recv_timeout(Duration::from_secs(10));
+        }
     }
 }
 

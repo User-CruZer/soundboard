@@ -81,6 +81,14 @@ impl Notices {
         }
     }
 
+    /// Takes out a text that isn't true any more. If it showed, the next one gets its full time.
+    fn take_back(&mut self, text: &str) {
+        if self.waiting.front().is_some_and(|first| first == text) {
+            self.since = None;
+        }
+        self.waiting.retain(|waiting| waiting != text);
+    }
+
     /// Something else is shown for a while, and the first one gets its full time after that.
     fn hold(&mut self) {
         self.since = None;
@@ -169,8 +177,9 @@ pub struct App<B: Backend> {
     doomed: Vec<String>,
     /// The hotkeys as they were last registered. `None` to register them again.
     registered: Option<Vec<(HotkeyAction, String)>>,
-    /// The ones that didn't work then, so that each is only mentioned once.
-    not_working: Vec<(HotkeyAction, String)>,
+    /// The ones that didn't work then, each with what was said about it, so that it's only said
+    /// once, and no longer once it works.
+    not_working: Vec<(HotkeyAction, String, String)>,
     notices: Notices,
     /// Pads whose sound can't be played.
     broken: HashMap<PadId, ClipError>,
@@ -595,7 +604,7 @@ impl<B: Backend> App<B> {
         let mut not_working = self.not_working.iter();
         theme::Key {
             label: hotkeys::label(hotkey),
-            is_dead: not_working.any(|(other, key)| *other == action && key == hotkey),
+            is_dead: not_working.any(|(other, key, _)| *other == action && key == hotkey),
         }
     }
 
@@ -609,8 +618,10 @@ impl<B: Backend> App<B> {
             let Some((_, key)) = wanted.iter().find(|(other, _)| *other == action) else {
                 continue;
             };
-            let failed = (action, key.clone());
-            if !self.not_working.contains(&failed) {
+            let mut before = self.not_working.iter();
+            let before = before.find(|(other, its, _)| *other == action && its == key);
+            let said = before.map(|(_, _, said)| said.clone());
+            let said = said.unwrap_or_else(|| {
                 let name = match action {
                     HotkeyAction::Pad(id) => {
                         self.library.pad(id).map_or("", |pad| pad.name.as_str())
@@ -619,7 +630,7 @@ impl<B: Backend> App<B> {
                     HotkeyAction::MuteMic => "Mute mic",
                 };
                 let key = hotkeys::label(key);
-                self.notices.push(match problem {
+                let said = match problem {
                     HotkeyProblem::TakenByAnotherProgram => {
                         format!(
                             "Another program is using {key}, so {name} has no hotkey right now."
@@ -628,9 +639,16 @@ impl<B: Backend> App<B> {
                     HotkeyProblem::NotAllowed => {
                         format!("{key} can't be a hotkey, so {name} has none right now.")
                     }
-                });
+                };
+                self.notices.push(said.clone());
+                said
+            });
+            not_working.push((action, key.clone(), said));
+        }
+        for (_, _, said) in &self.not_working {
+            if !not_working.iter().any(|(_, _, still)| still == said) {
+                self.notices.take_back(said);
             }
-            not_working.push(failed);
         }
         self.not_working = not_working;
         self.registered = Some(wanted);
@@ -813,5 +831,30 @@ mod tests {
         assert_eq!(notices.current(at(12.0)), None);
         notices.push("one".into());
         assert_eq!(notices.current(at(13.0)), Some("one"));
+        // What comes after one that is taken back while it shows gets its full time.
+        notices.push("two".into());
+        notices.take_back("one");
+        assert_eq!(notices.current(at(17.0)), Some("two"));
+        assert_eq!(notices.current(at(21.9)), Some("two"));
+        assert_eq!(notices.current(at(22.0)), None);
+    }
+
+    #[test]
+    fn a_hotkey_that_works_again_is_no_longer_said_to_have_none() {
+        let backend = FakeBackend::new();
+        backend.taken_elsewhere("F8");
+        backend.taken_elsewhere("F7");
+        let mut app = app(empty(), LoadNote::Fine, backend.clone());
+        let ctx = egui::Context::default();
+        app.tick(&ctx);
+        assert_eq!(app.notices.waiting.len(), 2);
+        // The program that had F8 has ended, and the hotkeys are tried again.
+        backend.record().refused.remove("F8");
+        app.registered = None;
+        app.tick(&ctx);
+        assert_eq!(
+            app.notices.waiting,
+            ["Another program is using F7, so Mute mic has no hotkey right now."]
+        );
     }
 }

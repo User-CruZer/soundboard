@@ -59,10 +59,11 @@ pub fn run<B: Backend>(
     keep_running(app, hidden, show, tell_later, say, &ending)
 }
 
-/// What `on_session_end` has to run: the sound ends, and then the app does, without a question.
-/// The sound alone wouldn't be enough, because after an installer the session goes on. This comes
-/// back when `saved` hears that everything is saved, or after two seconds, so that it's never in
-/// the way of Windows.
+/// What `on_session_end` has to run: the app ends without a question, and so does the sound. The
+/// sound alone wouldn't be enough, because after an installer the session goes on. The app hears of
+/// it first, so that a sound driver that hangs can't keep a change from being saved. This comes back
+/// when the sound has closed and `saved` hears that everything is saved, or after two seconds, so
+/// that it's never in the way of Windows.
 ///
 /// `ending` is called first of all, so that no crash can bring the soundboard back.
 pub fn end_with_windows<B: Backend>(
@@ -73,10 +74,18 @@ pub fn end_with_windows<B: Backend>(
     let (backend, wishes) = (app.backend.clone(), app.wishes());
     move || {
         let until = Instant::now() + PATIENCE;
+        let left = || until.saturating_duration_since(Instant::now());
         ending();
-        backend.close();
         wishes.send(Wish::End);
-        let _ = saved.recv_timeout(until.saturating_duration_since(Instant::now()));
+        // On a thread of its own, so that it can't make Windows wait for longer than that.
+        let (closing, closed) = mpsc::channel::<()>();
+        let backend = backend.clone();
+        thread::spawn(move || {
+            backend.close();
+            drop(closing);
+        });
+        let _ = closed.recv_timeout(left());
+        let _ = saved.recv_timeout(left());
     }
 }
 

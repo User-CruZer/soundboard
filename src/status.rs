@@ -58,6 +58,8 @@ pub enum Dot {
 pub enum LinkTo {
     Setup,
     Settings,
+    /// Windows' own, not the soundboard's.
+    SoundSettings,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -121,7 +123,7 @@ pub fn status_line(facts: &Facts) -> StatusLine {
     } else if facts.muted_in_windows {
         let text = "Your mic is muted in Windows, so friends can't hear you. Unmute it in \
                     Windows' sound settings.";
-        (Red, text.into(), Some(LinkTo::Settings))
+        (Red, text.into(), Some(LinkTo::SoundSettings))
     } else if facts.mic_slider_at_0 {
         let text = "Your Mic slider is at 0%, so friends can't hear you.";
         (Red, text.into(), None)
@@ -227,7 +229,7 @@ mod tests {
             (with(|f| (f.muted_here, f.listening) = (true, Listening::NotYet)), Red,
                 "Your mic is muted.", None, None),
             (with(|f| f.muted_in_windows = true), Red,
-                "Your mic is muted in Windows, so friends can't hear you. Unmute it in Windows' sound settings.", Some(LinkTo::Settings), None),
+                "Your mic is muted in Windows, so friends can't hear you. Unmute it in Windows' sound settings.", Some(LinkTo::SoundSettings), None),
             (with(|f| f.mic_slider_at_0 = true), Red,
                 "Your Mic slider is at 0%, so friends can't hear you.", None, None),
             (with(|f| f.listening = Listening::NotYet), Amber,

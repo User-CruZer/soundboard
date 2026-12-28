@@ -2147,13 +2147,10 @@ fn a_mic_that_is_muted_in_windows_or_turned_down_is_not_heard() {
     backend.record().facts.muted_in_windows = true;
     w.run_steps(2);
     assert!(shows(&w, MUTED_IN_WINDOWS));
-    let settings = line_button(&w, "Settings").expect("no button in the line");
-    w.hover_at(settings.center());
-    w.drag_at(settings.center());
-    w.run_steps(1);
-    w.drop_at(settings.center());
-    w.run_steps(2);
-    assert!(shows(&w, "Open sound settings"));
+    // Its button goes to where the mic can be unmuted, which the soundboard's settings can't.
+    assert!(line_button(&w, "Settings").is_none());
+    click(&mut w, "Sound settings");
+    assert_eq!(backend.record().opened, [Open::SoundSettings]);
     backend.record().facts.muted_in_windows = false;
     for (percent, says) in [(0, AT_0), (1, HEARD)] {
         backend.record().sliders[Slider::Mic as usize] = percent;
@@ -3354,6 +3351,35 @@ fn windows_ends_it_with_everything_saved() {
     session_end.pretend_windows_is_closing();
     assert!(on_disk(&backend).settings.muted);
     assert_eq!(backend.record().closed, 1);
+    wait_for("end", || running.is_finished());
+    running.join().unwrap();
+}
+
+/// When Windows' sound hangs, closing it can take for ever.
+#[test]
+fn a_sound_that_hangs_doesnt_keep_windows_from_having_a_change_saved() {
+    let backend = FakeBackend::new();
+    let (hanging, hangs) = mpsc::channel();
+    backend.record().close_hangs = Some(hangs);
+    let mut app = app(empty(), LoadNote::Fine, backend.clone());
+    let (all_saved, saved) = mpsc::channel();
+    let session_end = on_session_end(end_with_windows(&app, || {}, saved));
+    let running = thread::spawn(move || {
+        let look = || unreachable!("nobody wants a window");
+        run(&mut app, true, look, |_| {}, || {}).unwrap();
+        app.close();
+        let _ = all_saved.send(());
+    });
+    wait_for("tick", || backend.record().device_calls > 0);
+    // A change from just before.
+    backend.record().muted = true;
+    let start = Instant::now();
+    session_end.pretend_windows_is_closing();
+    let took = start.elapsed().as_secs_f32();
+    assert!(took < 3.0, "{took} s");
+    assert!(on_disk(&backend).settings.muted);
+    assert_eq!(backend.record().closed, 1);
+    drop(hanging);
     wait_for("end", || running.is_finished());
     running.join().unwrap();
 }

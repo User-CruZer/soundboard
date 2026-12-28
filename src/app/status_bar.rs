@@ -4,7 +4,7 @@
 use super::controls::small_button;
 use super::setup::Step;
 use super::{App, Page, theme};
-use crate::backend::Backend;
+use crate::backend::{Backend, Open};
 use crate::status::{Dot, LinkTo, status_line};
 use eframe::egui::{self, Align, Layout, Rect, RichText, UiBuilder, Vec2};
 use std::time::Instant;
@@ -12,6 +12,7 @@ use std::time::Instant;
 const UNDO: &str = "Undo";
 const SET_UP: &str = "Set up";
 const SETTINGS: &str = "Settings";
+const SOUND_SETTINGS: &str = "Sound settings";
 
 /// How high a button in the line is, and what it has beside its text.
 const BUTTON: f32 = 26.0;
@@ -25,6 +26,7 @@ impl<B: Backend> App<B> {
         match link? {
             LinkTo::Setup => (!in_setup).then_some(SET_UP),
             LinkTo::Settings => (!on_settings).then_some(SETTINGS),
+            LinkTo::SoundSettings => Some(SOUND_SETTINGS),
         }
     }
 
@@ -134,6 +136,7 @@ impl<B: Backend> App<B> {
             Some(SET_UP) if facts.cable => self.open_setup(Some(Step::Apps)),
             Some(SET_UP) => self.open_setup(Some(Step::Cable)),
             Some(SETTINGS) => self.open_settings_page(),
+            Some(SOUND_SETTINGS) => self.open_outside(Open::SoundSettings),
             _ => {}
         }
     }
